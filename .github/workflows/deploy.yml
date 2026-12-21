@@ -70,8 +70,8 @@ jobs:
     name: Deploy to k3s
     needs: build-and-push
     # Self-hosted runner on k3s agent-1 (label kubex-deploy). It talks to the
-    # cluster with the limited `deployer` account (k8s-aws/deployer-rbac.yaml),
-    # so no SSH, no open port 22 and no AWS keys are needed.
+    # cluster with the limited `deployer` account (k8s-gcp/deployer-rbac.yaml),
+    # so no SSH from GitHub and no cloud keys are needed.
     runs-on: [self-hosted, kubex-deploy]
     # Add a required reviewer on this environment in repo settings
     # (Settings > Environments > production) to get the manual approval gate.
@@ -83,29 +83,26 @@ jobs:
       - uses: actions/checkout@v6
 
       # Everything below is idempotent (kubectl apply).
-      # supabase-db, backup-aws and alertmanager-smtp are NOT in git.
-      # They already exist in the cluster and are never touched here.
       # kubex-secret is managed by the External Secrets Operator (see
-      # secret-store.yaml / external-secret.yaml) — synced from AWS Secrets
+      # secret-store.yaml / external-secret.yaml) — synced from GCP Secret
       # Manager, not applied by hand.
       # namespace.yaml is not applied: the namespace already exists and the
       # deployer account is limited to it.
-      - name: Apply config, postgres, redis, backup
-        working-directory: k8s-aws
+      - name: Apply config, postgres, redis
+        working-directory: k8s-gcp
         run: |
           kubectl apply -f secret-store.yaml
           kubectl apply -f external-secret.yaml
           kubectl apply -f configmap.yaml
           kubectl apply -f postgres.yaml
           kubectl apply -f redis.yaml
-          kubectl apply -f postgres-backup.yaml
           kubectl rollout status deployment/postgres -n kubex --timeout=180s
           kubectl rollout status deployment/redis -n kubex --timeout=120s
 
       # Migrations run before the new code starts serving traffic.
       # Jobs are immutable, so delete + recreate with this run's image tag.
       - name: Run migrate + seed job
-        working-directory: k8s-aws
+        working-directory: k8s-gcp
         run: |
           kubectl delete job migrate-seed -n kubex --ignore-not-found
           sed "s|kubex-api:latest|kubex-api:${IMAGE_TAG}|" migrate-seed-job.yaml | kubectl apply -f -
@@ -113,7 +110,7 @@ jobs:
             || { kubectl logs -n kubex job/migrate-seed --tail=50; exit 1; }
 
       - name: Deploy backend + frontend
-        working-directory: k8s-aws
+        working-directory: k8s-gcp
         run: |
           sed "s|kubex-api:latest|kubex-api:${IMAGE_TAG}|" backend.yaml | kubectl apply -f -
           sed "s|kubex-web:latest|kubex-web:${IMAGE_TAG}|" frontend.yaml | kubectl apply -f -

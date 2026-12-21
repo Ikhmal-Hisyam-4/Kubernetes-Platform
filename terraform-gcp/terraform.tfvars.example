@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (ignored by git) and fill in.
+project_id       = "your-project-id"
+ssh_public_key   = "ssh-ed25519 AAAA... you@laptop"
+ssh_allowed_cidr = "1.2.3.4/32"
